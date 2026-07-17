@@ -26,8 +26,8 @@ the target channel. Do not grant Administrator permission.
 ## Windows quick start
 
 ```powershell
-git clone https://github.com/YOUR-NAME/local-ollama-discord-bot.git
-cd local-ollama-discord-bot
+git clone https://github.com/Jasujung99/local-discord-bot-open.git
+cd local-discord-bot-open
 .\setup.ps1
 ```
 
