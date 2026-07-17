@@ -1,0 +1,9 @@
+.env
+token.txt
+*.log
+*.pid
+.venv/
+__pycache__/
+.pytest_cache/
+.ruff_cache/
+*.py[cod]
