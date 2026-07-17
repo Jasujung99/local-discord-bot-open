@@ -37,7 +37,7 @@ Edit the generated `.env` file and set:
 DISCORD_BOT_TOKEN=your-token
 DISCORD_GUILD=your-server-id
 DISCORD_CHANNEL=your-channel-id
-OLLAMA_MODEL=gemma4:12b
+OLLAMA_MODEL=qwen3.6:latest
 ```
 
 Then start the bot:

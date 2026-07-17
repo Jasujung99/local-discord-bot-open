@@ -104,7 +104,7 @@ class Settings:
         if missing:
             raise RuntimeError(f"Missing required settings: {', '.join(missing)}")
 
-        model = os.getenv("OLLAMA_MODEL", "gemma4:12b").strip()
+        model = os.getenv("OLLAMA_MODEL", "qwen3.6:latest").strip()
         bot_name = os.getenv("BOT_NAME", "Local Ollama Bot").strip()
         system_prompt = os.getenv(
             "SYSTEM_PROMPT",
