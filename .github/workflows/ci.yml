@@ -24,4 +24,4 @@ jobs:
       - run: python -m pip install -r requirements-dev.txt
       - run: python -m compileall -q bot.py tests
       - run: ruff check .
-      - run: pytest -q
+      - run: python -m pytest -q
