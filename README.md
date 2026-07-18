@@ -67,7 +67,9 @@ After setup and a successful manual run:
 ```
 
 This creates a per-user scheduled task named `Local Ollama Discord Bot` that runs at
-Windows logon. Remove it with:
+Windows logon. The launcher supervises the Python process with exponential backoff, and
+a second watchdog task checks every two minutes and restores the service if the main
+supervisor disappears. Runtime logs rotate after 5MB. Remove both tasks with:
 
 ```powershell
 .\uninstall-autostart.ps1

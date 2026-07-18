@@ -188,6 +188,12 @@ class OllamaDiscordBot(discord.Client):
         else:
             log.warning("Target channel is not visible; check the invite and channel permissions")
 
+    async def on_disconnect(self) -> None:
+        log.warning("Discord gateway disconnected; waiting for automatic reconnect")
+
+    async def on_resumed(self) -> None:
+        log.info("Discord gateway session resumed")
+
     async def on_message(self, message: discord.Message) -> None:
         if self.user is None or message.author.id == self.user.id:
             return
@@ -240,7 +246,7 @@ class OllamaDiscordBot(discord.Client):
 async def main() -> None:
     settings = Settings.from_environment()
     bot = OllamaDiscordBot(settings)
-    await bot.start(settings.token)
+    await bot.start(settings.token, reconnect=True)
 
 
 if __name__ == "__main__":
