@@ -1,6 +1,13 @@
 from types import SimpleNamespace
 
-from bot import is_wake_message, matches_target, split_message
+from bot import (
+    Settings,
+    build_backend_payload,
+    extract_backend_answer,
+    is_wake_message,
+    matches_target,
+    split_message,
+)
 
 
 def message(*, bot_author=False, mentions=None, everyone=False, guild=None, channel=None):
@@ -16,15 +23,11 @@ def message(*, bot_author=False, mentions=None, everyone=False, guild=None, chan
 def test_direct_human_mention_wakes_bot():
     bot_user = object()
     incoming = message(mentions=[bot_user])
-    assert is_wake_message(
-        incoming, bot_user, allow_unmentioned=False, allow_everyone=False
-    )
+    assert is_wake_message(incoming, bot_user, allow_unmentioned=False, allow_everyone=False)
 
 
 def test_unmentioned_human_is_ignored_by_default():
-    assert not is_wake_message(
-        message(), object(), allow_unmentioned=False, allow_everyone=False
-    )
+    assert not is_wake_message(message(), object(), allow_unmentioned=False, allow_everyone=False)
 
 
 def test_everyone_is_ignored_by_default():
@@ -55,3 +58,36 @@ def test_long_message_is_split_below_limit():
     chunks = split_message("word " * 100, limit=100)
     assert len(chunks) > 1
     assert all(len(chunk) <= 100 for chunk in chunks)
+
+
+def backend_settings(backend: str) -> Settings:
+    return Settings(
+        "token",
+        "guild",
+        "channel",
+        "model",
+        backend,
+        "http://localhost",
+        "local",
+        0.5,
+        128,
+        "bot",
+        "prompt",
+        10,
+        False,
+        False,
+    )
+
+
+def test_ollama_payload_remains_supported():
+    payload = build_backend_payload(backend_settings("ollama"), [{"role": "user", "content": "hi"}])
+    assert payload["options"] == {"temperature": 0.5}
+
+
+def test_openai_compatible_payload_and_response():
+    payload = build_backend_payload(
+        backend_settings("openai_compatible"), [{"role": "user", "content": "안녕"}]
+    )
+    assert payload["max_tokens"] == 128
+    data = {"choices": [{"message": {"content": "반가워요"}}]}
+    assert extract_backend_answer(data, "openai_compatible") == "반가워요"

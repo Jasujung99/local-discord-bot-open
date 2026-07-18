@@ -1,7 +1,8 @@
-# Local Ollama Discord Bot
+# Local Discord AI Bot
 
-A small, self-hosted bridge that lets a Discord bot answer with any model served by
-[Ollama](https://ollama.com/). Messages stay on the machine running the bot except for
+A small, self-hosted bridge that lets a Discord bot answer with models served by
+[Ollama](https://ollama.com/) or an OpenAI-compatible local server such as
+[llama.cpp](https://github.com/ggml-org/llama.cpp). Messages stay on the machine running the bot except for
 the Discord message transport itself.
 
 ## What it does
@@ -48,6 +49,15 @@ Then start the bot:
 
 Mention the bot followed by `status` to check Discord connectivity without invoking
 the model. A normal prompt calls Ollama at `http://127.0.0.1:11434/api/chat`.
+
+To use a running llama.cpp server instead, set:
+
+```dotenv
+LLM_BACKEND=openai_compatible
+LLM_URL=http://127.0.0.1:11435/v1/chat/completions
+LLM_MODEL=exaone3.5:2.4b
+BACKEND_LABEL=llama.cpp
+```
 
 ## Other platforms
 

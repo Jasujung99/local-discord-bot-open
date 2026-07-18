@@ -73,7 +73,11 @@ class Settings:
     guild: str
     channel: str
     model: str
-    ollama_url: str
+    backend: str
+    backend_url: str
+    backend_label: str
+    temperature: float
+    max_tokens: int
     bot_name: str
     system_prompt: str
     max_history: int
@@ -104,13 +108,17 @@ class Settings:
         if missing:
             raise RuntimeError(f"Missing required settings: {', '.join(missing)}")
 
-        model = os.getenv("OLLAMA_MODEL", "gemma3:4b").strip()
-        bot_name = os.getenv("BOT_NAME", "Local Ollama Bot").strip()
+        backend = os.getenv("LLM_BACKEND", "ollama").strip().lower()
+        model = os.getenv("LLM_MODEL", os.getenv("OLLAMA_MODEL", "gemma3:4b")).strip()
+        backend_label = os.getenv(
+            "BACKEND_LABEL", "Ollama" if backend == "ollama" else "llama.cpp"
+        ).strip()
+        bot_name = os.getenv("BOT_NAME", "Local AI Bot").strip()
         system_prompt = os.getenv(
             "SYSTEM_PROMPT",
             (
                 f"You are {bot_name}, a local AI participant in a Discord channel. "
-                f"You run through Ollama using {model}. Be concise, answer in the "
+                f"You run through {backend_label} using {model}. Be concise, answer in the "
                 "speaker's language, and never claim to be a cloud-hosted model."
             ),
         )
@@ -119,9 +127,16 @@ class Settings:
             guild=guild,
             channel=channel,
             model=model,
-            ollama_url=os.getenv(
-                "OLLAMA_URL", "http://127.0.0.1:11434/api/chat"
+            backend=backend,
+            backend_url=os.getenv(
+                "LLM_URL",
+                os.getenv("OLLAMA_URL", "http://127.0.0.1:11434/api/chat")
+                if backend == "ollama"
+                else "http://127.0.0.1:11435/v1/chat/completions",
             ).strip(),
+            backend_label=backend_label,
+            temperature=float(os.getenv("LLM_TEMPERATURE", "0.7")),
+            max_tokens=int(os.getenv("LLM_MAX_TOKENS", "768")),
             bot_name=bot_name,
             system_prompt=system_prompt,
             max_history=int(os.getenv("MAX_HISTORY", "10")),
@@ -130,7 +145,35 @@ class Settings:
         )
 
 
-class OllamaDiscordBot(discord.Client):
+def build_backend_payload(settings: Settings, messages: list[dict[str, str]]) -> dict[str, Any]:
+    if settings.backend == "ollama":
+        return {
+            "model": settings.model,
+            "stream": False,
+            "messages": messages,
+            "options": {"temperature": settings.temperature},
+        }
+    if settings.backend in {"llama_cpp", "openai_compatible"}:
+        return {
+            "model": settings.model,
+            "stream": False,
+            "messages": messages,
+            "temperature": settings.temperature,
+            "max_tokens": settings.max_tokens,
+        }
+    raise RuntimeError(f"Unsupported LLM backend: {settings.backend}")
+
+
+def extract_backend_answer(data: dict[str, Any], backend: str) -> str:
+    if backend == "ollama":
+        return str(data.get("message", {}).get("content", "")).strip()
+    if backend in {"llama_cpp", "openai_compatible"}:
+        choices = data.get("choices", [])
+        return str(choices[0].get("message", {}).get("content", "")).strip() if choices else ""
+    raise RuntimeError(f"Unsupported LLM backend: {backend}")
+
+
+class LocalDiscordBot(discord.Client):
     def __init__(self, settings: Settings) -> None:
         intents = discord.Intents.default()
         intents.message_content = True
@@ -153,30 +196,35 @@ class OllamaDiscordBot(discord.Client):
             content = content.replace(f"<@!{self.user.id}>", "")
         return content.strip()
 
-    async def ask_ollama(self, channel_id: int, prompt: str, author: str) -> str:
+    async def ask_model(self, channel_id: int, prompt: str, author: str) -> str:
         conversation = list(self.history[channel_id])
         user_content = f"{author}: {prompt}"
-        payload = {
-            "model": self.settings.model,
-            "stream": False,
-            "messages": [
-                {"role": "system", "content": self.settings.system_prompt},
-                *conversation,
-                {"role": "user", "content": user_content},
-            ],
-            "options": {"temperature": 0.7},
-        }
-        response = await self.http.post(self.settings.ollama_url, json=payload)
+        messages = [
+            {"role": "system", "content": self.settings.system_prompt},
+            *conversation,
+            {"role": "user", "content": user_content},
+        ]
+        response = await self.http.post(
+            self.settings.backend_url, json=build_backend_payload(self.settings, messages)
+        )
         response.raise_for_status()
         data = response.json()
-        answer = str(data.get("message", {}).get("content", "")).strip()
+        answer = extract_backend_answer(data, self.settings.backend)
+        if not answer:
+            raise RuntimeError(f"{self.settings.backend_label} returned an empty response")
         self.history[channel_id].append({"role": "user", "content": user_content})
         self.history[channel_id].append({"role": "assistant", "content": answer})
         return answer
 
     async def on_ready(self) -> None:
         assert self.user is not None
-        log.info("Logged in as %s (%s), model=%s", self.user, self.user.id, self.settings.model)
+        log.info(
+            "Logged in as %s (%s), backend=%s, model=%s",
+            self.user,
+            self.user.id,
+            self.settings.backend_label,
+            self.settings.model,
+        )
         visible = any(
             (guild.name == self.settings.guild or str(guild.id) == self.settings.guild)
             and (channel.name == self.settings.channel or str(channel.id) == self.settings.channel)
@@ -211,7 +259,7 @@ class OllamaDiscordBot(discord.Client):
         if prompt.lower() in {"status", "!status", "상태"}:
             mode = "all messages" if self.settings.allow_unmentioned else "mention-only"
             await message.reply(
-                f"{self.settings.bot_name} online · Ollama `{self.settings.model}` · {mode}",
+                f"{self.settings.bot_name} online · {self.settings.backend_label} `{self.settings.model}` · {mode}",
                 mention_author=False,
             )
             return
@@ -219,7 +267,7 @@ class OllamaDiscordBot(discord.Client):
         async with self.request_locks[message.channel.id]:
             try:
                 async with message.channel.typing():
-                    answer = await self.ask_ollama(
+                    answer = await self.ask_model(
                         message.channel.id,
                         prompt,
                         message.author.display_name,
@@ -230,9 +278,9 @@ class OllamaDiscordBot(discord.Client):
                     else:
                         await message.channel.send(chunk)
             except httpx.HTTPError as exc:
-                log.exception("Ollama request failed")
+                log.exception("Local model request failed")
                 await message.reply(
-                    f"The local Ollama request failed: `{type(exc).__name__}`",
+                    f"The local model request failed: `{type(exc).__name__}`",
                     mention_author=False,
                 )
             except Exception:
@@ -245,7 +293,7 @@ class OllamaDiscordBot(discord.Client):
 
 async def main() -> None:
     settings = Settings.from_environment()
-    bot = OllamaDiscordBot(settings)
+    bot = LocalDiscordBot(settings)
     await bot.start(settings.token, reconnect=True)
 
 
