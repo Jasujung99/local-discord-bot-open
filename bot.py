@@ -24,6 +24,22 @@ def env_bool(name: str, default: bool = False) -> bool:
     return os.getenv(name, fallback).strip().lower() in {"1", "true", "yes", "on"}
 
 
+def env_float(name: str, default: float) -> float:
+    raw_value = os.getenv(name, str(default)).strip()
+    try:
+        return float(raw_value)
+    except ValueError as exc:
+        raise RuntimeError(f"{name} must be a number, got {raw_value!r}") from exc
+
+
+def env_int(name: str, default: int) -> int:
+    raw_value = os.getenv(name, str(default)).strip()
+    try:
+        return int(raw_value)
+    except ValueError as exc:
+        raise RuntimeError(f"{name} must be an integer, got {raw_value!r}") from exc
+
+
 def split_message(text: str, limit: int = 1900) -> list[str]:
     text = text.strip()
     if not text:
@@ -110,9 +126,7 @@ class Settings:
 
         backend = os.getenv("LLM_BACKEND", "ollama").strip().lower()
         model = os.getenv("LLM_MODEL", os.getenv("OLLAMA_MODEL", "gemma3:4b")).strip()
-        backend_label = os.getenv(
-            "BACKEND_LABEL", "Ollama" if backend == "ollama" else "llama.cpp"
-        ).strip()
+        backend_label = os.getenv("BACKEND_LABEL", "Ollama" if backend == "ollama" else "llama.cpp").strip()
         bot_name = os.getenv("BOT_NAME", "Local AI Bot").strip()
         system_prompt = os.getenv(
             "SYSTEM_PROMPT",
@@ -135,11 +149,11 @@ class Settings:
                 else "http://127.0.0.1:11435/v1/chat/completions",
             ).strip(),
             backend_label=backend_label,
-            temperature=float(os.getenv("LLM_TEMPERATURE", "0.7")),
-            max_tokens=int(os.getenv("LLM_MAX_TOKENS", "768")),
+            temperature=env_float("LLM_TEMPERATURE", 0.7),
+            max_tokens=env_int("LLM_MAX_TOKENS", 768),
             bot_name=bot_name,
             system_prompt=system_prompt,
-            max_history=int(os.getenv("MAX_HISTORY", "10")),
+            max_history=env_int("MAX_HISTORY", 10),
             allow_unmentioned=env_bool("ALLOW_UNMENTIONED"),
             allow_everyone=env_bool("ALLOW_EVERYONE_MENTION"),
         )
@@ -151,7 +165,10 @@ def build_backend_payload(settings: Settings, messages: list[dict[str, str]]) ->
             "model": settings.model,
             "stream": False,
             "messages": messages,
-            "options": {"temperature": settings.temperature},
+            "options": {
+                "temperature": settings.temperature,
+                "num_predict": settings.max_tokens,
+            },
         }
     if settings.backend in {"llama_cpp", "openai_compatible"}:
         return {
@@ -177,17 +194,24 @@ class LocalDiscordBot(discord.Client):
     def __init__(self, settings: Settings) -> None:
         intents = discord.Intents.default()
         intents.message_content = True
-        super().__init__(intents=intents)
-        self.settings = settings
-        self.history: dict[int, deque[dict[str, str]]] = defaultdict(
-            lambda: deque(maxlen=settings.max_history)
+        super().__init__(
+            intents=intents,
+            allowed_mentions=discord.AllowedMentions.none(),
         )
+        self.settings = settings
+        self.history: dict[int, deque[dict[str, str]]] = defaultdict(lambda: deque(maxlen=settings.max_history))
         self.request_locks: dict[int, asyncio.Lock] = defaultdict(asyncio.Lock)
         self.http = httpx.AsyncClient(timeout=httpx.Timeout(180.0, connect=10.0))
 
     async def close(self) -> None:
         await self.http.aclose()
         await super().close()
+
+    async def safe_error_reply(self, message: discord.Message, content: str) -> None:
+        try:
+            await message.reply(content, mention_author=False)
+        except discord.HTTPException:
+            log.warning("Failed to send an error reply", exc_info=True)
 
     def clean_prompt(self, message: discord.Message) -> str:
         content = message.content
@@ -204,9 +228,7 @@ class LocalDiscordBot(discord.Client):
             *conversation,
             {"role": "user", "content": user_content},
         ]
-        response = await self.http.post(
-            self.settings.backend_url, json=build_backend_payload(self.settings, messages)
-        )
+        response = await self.http.post(self.settings.backend_url, json=build_backend_payload(self.settings, messages))
         response.raise_for_status()
         data = response.json()
         answer = extract_backend_answer(data, self.settings.backend)
@@ -279,15 +301,15 @@ class LocalDiscordBot(discord.Client):
                         await message.channel.send(chunk)
             except httpx.HTTPError as exc:
                 log.exception("Local model request failed")
-                await message.reply(
+                await self.safe_error_reply(
+                    message,
                     f"The local model request failed: `{type(exc).__name__}`",
-                    mention_author=False,
                 )
             except Exception:
                 log.exception("Unhandled message error")
-                await message.reply(
+                await self.safe_error_reply(
+                    message,
                     "An unexpected error occurred. Check the local logs.",
-                    mention_author=False,
                 )
 
 
