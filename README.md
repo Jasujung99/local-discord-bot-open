@@ -10,7 +10,7 @@ the Discord message transport itself.
 - responds to direct mentions by default
 - prevents bot-to-bot loops by requiring other bots to mention it directly
 - keeps a short in-memory conversation history per channel
-- exposes a fast `status` command that does not call Ollama
+- exposes a fast `status` command that distinguishes Discord and Ollama connectivity
 - supports Windows logon autostart without embedding secrets in the task definition
 
 ## Requirements
@@ -46,8 +46,9 @@ Then start the bot:
 .\start-bot.ps1
 ```
 
-Mention the bot followed by `status` to check Discord connectivity without invoking
-the model. A normal prompt calls Ollama at `http://127.0.0.1:11434/api/chat`.
+Mention the bot followed by `status` to check Discord and Ollama connectivity without
+running model inference. A normal prompt calls Ollama at
+`http://127.0.0.1:11434/api/chat`.
 
 ## Other platforms
 

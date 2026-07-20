@@ -1,6 +1,6 @@
 from types import SimpleNamespace
 
-from bot import is_wake_message, matches_target, split_message
+from bot import is_wake_message, matches_target, ollama_health_url, split_message
 
 
 def message(*, bot_author=False, mentions=None, everyone=False, guild=None, channel=None):
@@ -55,3 +55,10 @@ def test_long_message_is_split_below_limit():
     chunks = split_message("word " * 100, limit=100)
     assert len(chunks) > 1
     assert all(len(chunk) <= 100 for chunk in chunks)
+
+
+def test_ollama_health_url_uses_same_server():
+    assert (
+        ollama_health_url("http://127.0.0.1:11434/api/chat")
+        == "http://127.0.0.1:11434/api/tags"
+    )

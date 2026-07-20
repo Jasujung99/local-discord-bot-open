@@ -24,6 +24,11 @@ def env_bool(name: str, default: bool = False) -> bool:
     return os.getenv(name, fallback).strip().lower() in {"1", "true", "yes", "on"}
 
 
+def ollama_health_url(chat_url: str) -> str:
+    base = chat_url.split("/api/", 1)[0].rstrip("/")
+    return f"{base}/api/tags"
+
+
 def split_message(text: str, limit: int = 1900) -> list[str]:
     text = text.strip()
     if not text:
@@ -174,6 +179,16 @@ class OllamaDiscordBot(discord.Client):
         self.history[channel_id].append({"role": "assistant", "content": answer})
         return answer
 
+    async def ollama_is_online(self) -> bool:
+        try:
+            response = await self.http.get(
+                ollama_health_url(self.settings.ollama_url), timeout=3.0
+            )
+            response.raise_for_status()
+            return True
+        except httpx.HTTPError:
+            return False
+
     async def on_ready(self) -> None:
         assert self.user is not None
         log.info("Logged in as %s (%s), model=%s", self.user, self.user.id, self.settings.model)
@@ -210,8 +225,10 @@ class OllamaDiscordBot(discord.Client):
         prompt = self.clean_prompt(message) or "Briefly introduce yourself and your local model."
         if prompt.lower() in {"status", "!status", "상태"}:
             mode = "all messages" if self.settings.allow_unmentioned else "mention-only"
+            ollama_state = "online" if await self.ollama_is_online() else "offline"
             await message.reply(
-                f"{self.settings.bot_name} online · Ollama `{self.settings.model}` · {mode}",
+                f"{self.settings.bot_name} Discord online · "
+                f"Ollama {ollama_state} · model `{self.settings.model}` · {mode}",
                 mention_author=False,
             )
             return
@@ -229,10 +246,10 @@ class OllamaDiscordBot(discord.Client):
                         await message.reply(chunk, mention_author=False)
                     else:
                         await message.channel.send(chunk)
-            except httpx.HTTPError as exc:
+            except httpx.HTTPError:
                 log.exception("Ollama request failed")
                 await message.reply(
-                    f"The local Ollama request failed: `{type(exc).__name__}`",
+                    "The local AI server is unavailable. Start Ollama and try again.",
                     mention_author=False,
                 )
             except Exception:
